@@ -1,7 +1,7 @@
 name: global_solar_client_app
 description: "Global Solar 2.0 — Client Management App"
 publish_to: 'none'
-version: 1.0.12+13
+version: 1.0.13+14
 
 environment:
   sdk: ^3.11.4

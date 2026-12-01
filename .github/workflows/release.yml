@@ -32,6 +32,11 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          # Pinned deliberately. `channel: stable` pulls the newest release
+          # (3.50.x), which demands Gradle >= 9.3.1 while this project is on
+          # Gradle 8.14 / AGP 8.11.1. Bumping the wrapper to 9.x would break
+          # AGP 8.11. Pin the toolchain that is actually tested and released.
+          flutter-version: 3.41.6
           channel: stable
           cache: true
 

@@ -156,24 +156,47 @@ class QuotationHtml {
         (kw > 0 ? (kw + 0.64) : 0);
 
     // ── Price model (mirrors EstimatePdf._fromSystem) ──
-    final baseTotal =
-        e.totalPayableOverride ?? system?.totalPayable ?? 0;
+    // Commercial quotes now price as kW x price/kW with GST added on top.
+    final perKw = e.commercialPricePerKw ?? 0;
+    final commercialMode = isCommercial && perKw > 0;
+    final baseTotal = commercialMode
+        ? (kw * perKw).round()
+        : (e.totalPayableOverride ?? system?.totalPayable ?? 0);
     final structure =
         e.structureCostOverride ?? system?.structureCost ?? 0;
     final stamp = e.stampChargeOverride ?? system?.stampCharge ?? 0;
     final geda = e.gedaChargeOverride ?? 0;
     final meter = e.meterChargeOverride ?? 0;
     final includeGst = e.gstIncluded;
-    final gstMul = 1 + GSGst.totalPercent / 100;
 
-    // The (manual) Total Payable is GST-inclusive and already includes
-    // structure / stamp / GEDA / meter, so back those non-GST items out first.
-    final pvTaxable =
-        ((baseTotal - structure - stamp - geda - meter) / gstMul).round();
-    final cgstPct = includeGst ? GSGst.cgstPercent : 0.0;
-    final sgstPct = includeGst ? GSGst.sgstPercent : 0.0;
-    final cgst = ((pvTaxable * cgstPct) / 100).round();
-    final sgst = ((pvTaxable * sgstPct) / 100).round();
+    // Two pricing models:
+    //  * commercialMode  -> kW x price/kW is EX-GST; GST added on top and
+    //                       shown as its own line. Structure/GEDA/Meter/Stamp
+    //                       stay untaxed extras (client's instruction).
+    //  * legacy          -> the typed total is GST-INCLUSIVE; back it out.
+    final gstPct = commercialMode ? e.commercialGstPercent : GSGst.totalPercent;
+    final int pvTaxable;
+    final double cgstPct;
+    final double sgstPct;
+    final int cgst;
+    final int sgst;
+    if (commercialMode) {
+      pvTaxable = baseTotal;
+      final half = includeGst ? gstPct / 2 : 0.0;
+      cgstPct = half;
+      sgstPct = half;
+      cgst = (pvTaxable * half / 100).round();
+      sgst = (pvTaxable * half / 100).round();
+    } else {
+      pvTaxable =
+          ((baseTotal - structure - stamp - geda - meter) /
+                  (1 + GSGst.totalPercent / 100))
+              .round();
+      cgstPct = includeGst ? GSGst.cgstPercent : 0.0;
+      sgstPct = includeGst ? GSGst.sgstPercent : 0.0;
+      cgst = ((pvTaxable * cgstPct) / 100).round();
+      sgst = ((pvTaxable * sgstPct) / 100).round();
+    }
 
     // Custom line items
     final rows = <String>[];
@@ -191,12 +214,31 @@ class QuotationHtml {
           'Inverter, ${panels > 0 ? '$panels Pairs MC4 Connectors, ' : ''}AC/DC DB boxes, '
           '${e.acWiringSqMm ?? '2.5 sq.mm'} AC & '
           '${e.dcWiringSqMm ?? '4.0 sq.mm'} DC UV cables.',
-      qty: panels > 0 ? '$panels Nos' : '1 Set',
-      rate: panels > 0 ? (pvTaxable / panels).round() : pvTaxable,
-      cgstPct: cgstPct,
-      sgstPct: sgstPct,
-      total: pvTaxable + cgst + sgst,
+      qty: commercialMode && perKw > 0 ? '${kw.toStringAsFixed(2)} kW' : (panels > 0 ? '$panels Nos' : '1 Set'),
+      rate: commercialMode
+          ? perKw
+          : (panels > 0 ? (pvTaxable / panels).round() : pvTaxable),
+      // In commercial mode GST is billed as its own line below.
+      cgstPct: commercialMode ? 0 : cgstPct,
+      sgstPct: commercialMode ? 0 : sgstPct,
+      total: commercialMode ? pvTaxable : pvTaxable + cgst + sgst,
     ));
+    if (commercialMode && includeGst && gstPct > 0) {
+      final gstTxt = gstPct == gstPct.roundToDouble()
+          ? gstPct.toInt().toString()
+          : gstPct.toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '')
+              .replaceAll(RegExp(r'\.$'), '');
+      rows.add(_row(
+        no: nextNo(),
+        title: 'GST @ $gstTxt%',
+        desc: 'Goods &amp; Services Tax on the system value (kW x price per kW).',
+        qty: '$gstTxt%',
+        rate: cgst + sgst,
+        cgstPct: 0,
+        sgstPct: 0,
+        total: cgst + sgst,
+      ));
+    }
     final structureCharges = isCommercial ? (structure + geda + meter) : structure;
     rows.add(_row(
       no: nextNo(),

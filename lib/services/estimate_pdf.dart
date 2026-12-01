@@ -409,20 +409,42 @@ class EstimatePdf {
     bool useHinglish = false,
     Uint8List? logoImage,
   }) {
-    final baseTotal = e.totalPayableOverride ?? 0;
     final structure = e.structureCostOverride ?? 0;
     final stamp = e.stampChargeOverride ?? 0;
     final geda = e.gedaChargeOverride ?? 0;
     final meter = e.meterChargeOverride ?? 0;
     final includeGst = e.gstIncluded;
-    final gstMul = 1 + GSGst.totalPercent / 100; // 1.089
 
-    final pvTaxable =
-        ((baseTotal - structure - stamp - geda - meter) / gstMul).round();
-    final cgstPct = includeGst ? GSGst.cgstPercent : 0.0;
-    final sgstPct = includeGst ? GSGst.sgstPercent : 0.0;
-    final cgst = ((pvTaxable * cgstPct) / 100).round();
-    final sgst = ((pvTaxable * sgstPct) / 100).round();
+    // New model: kW x price/kW (ex-GST) with GST added on top as its own line.
+    // Legacy fallback: the typed total is GST-inclusive and is backed out.
+    final kw0 = e.capacityKw ?? 0;
+    final perKw = e.commercialPricePerKw ?? 0;
+    final newModel = perKw > 0;
+    final gstPct = newModel ? e.commercialGstPercent : GSGst.totalPercent;
+
+    final int pvTaxable;
+    final double cgstPct;
+    final double sgstPct;
+    final int cgst;
+    final int sgst;
+    if (newModel) {
+      pvTaxable = (kw0 * perKw).round();
+      final half = includeGst ? gstPct / 2 : 0.0;
+      cgstPct = half;
+      sgstPct = half;
+      cgst = (pvTaxable * half / 100).round();
+      sgst = (pvTaxable * half / 100).round();
+    } else {
+      final baseTotal = e.totalPayableOverride ?? 0;
+      pvTaxable =
+          ((baseTotal - structure - stamp - geda - meter) /
+                  (1 + GSGst.totalPercent / 100))
+              .round();
+      cgstPct = includeGst ? GSGst.cgstPercent : 0.0;
+      sgstPct = includeGst ? GSGst.sgstPercent : 0.0;
+      cgst = ((pvTaxable * cgstPct) / 100).round();
+      sgst = ((pvTaxable * sgstPct) / 100).round();
+    }
 
     final custom = <ProposalLineItem>[];
     var customNet = 0;
@@ -466,12 +488,22 @@ class EstimatePdf {
             '$panels solar panels${watt.isNotEmpty ? ' ($watt Wp)' : ''}',
           if (brand.isNotEmpty) 'Panel brand: $brand',
         ],
-        qty: '1',
-        unit: 'set',
-        rate: pvTaxable,
-        cgstPercent: cgstPct,
-        sgstPercent: sgstPct,
+        qty: newModel ? '${kw0.toStringAsFixed(2)} kW' : '1',
+        unit: newModel ? 'kW' : 'set',
+        rate: newModel ? perKw : pvTaxable,
+        cgstPercent: newModel ? 0 : cgstPct,
+        sgstPercent: newModel ? 0 : sgstPct,
       ),
+      if (newModel && includeGst && gstPct > 0)
+        ProposalLineItem(
+          description: 'GST @ ${gstPct.toStringAsFixed(gstPct == gstPct.roundToDouble() ? 0 : 2)}%',
+          specs: const ['Goods & Services Tax on the system value'],
+          qty: '${gstPct.toStringAsFixed(gstPct == gstPct.roundToDouble() ? 0 : 2)}%',
+          unit: '',
+          rate: cgst + sgst,
+          cgstPercent: 0,
+          sgstPercent: 0,
+        ),
       ProposalLineItem(
         description: 'Structure, GEDA & Meter Charges',
         specs: (structure + geda + meter) > 0 ? const [] : const ['Cost Extra'],

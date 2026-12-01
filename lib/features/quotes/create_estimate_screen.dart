@@ -82,6 +82,8 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
   final _dcWiringCtrl = TextEditingController();
   final _inverterKwCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
+  final _pricePerKwCtrl = TextEditingController();
+  final _gstPercentCtrl = TextEditingController(text: '8.9');
   final _structureCostCtrl = TextEditingController();
   final _stampCtrl = TextEditingController();
   final _panelCompanyCtrl = TextEditingController();
@@ -108,6 +110,8 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
     _dcWiringCtrl.dispose();
     _inverterKwCtrl.dispose();
     _priceCtrl.dispose();
+    _pricePerKwCtrl.dispose();
+    _gstPercentCtrl.dispose();
     _structureCostCtrl.dispose();
     _stampCtrl.dispose();
     _panelCompanyCtrl.dispose();
@@ -323,8 +327,8 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
         _snack('Enter the number of panels');
         return false;
       }
-      if ((_estimate.totalPayableOverride ?? 0) <= 0) {
-        _snack('Enter the total payable amount');
+      if ((_estimate.commercialPricePerKw ?? 0) <= 0) {
+        _snack('Enter the price per kW');
         return false;
       }
     } else if (_estimate.systemId == null) {
@@ -361,6 +365,10 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
       ..panelWatt = _panelWattCtrl.text.trim().isEmpty
           ? null
           : _panelWattCtrl.text.trim()
+      ..commercialPricePerKw =
+          int.tryParse(_pricePerKwCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''))
+      ..commercialGstPercent =
+          double.tryParse(_gstPercentCtrl.text.trim()) ?? 8.9
       ..gedaChargeOverride = int.tryParse(_gedaCtrl.text.trim())
       ..meterChargeOverride = int.tryParse(_meterCtrl.text.trim())
       ..createdByName = context.read<AuthProvider>().currentUser?.name
@@ -1005,7 +1013,7 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
         _lbl('Tax Calculation Mode'),
         _segmented(children: [
           _segmentButton(
-            label: 'With GST (8.9% Composite)',
+            label: 'With GST (${_gstLabel(_estimate.commercialGstPercent)}%)',
             icon: Icons.check,
             selected: _estimate.gstIncluded,
             onTap: () => setState(() => _estimate.gstIncluded = true),
@@ -1150,7 +1158,7 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
               v.trim().isNotEmpty ? '${v.trim()} sq.mm' : null,
         ),
         const SizedBox(height: 14),
-        _totalPayableBanner(null),
+        _commercialPricingBanner(),
         const SizedBox(height: 14),
         Row(children: [
           Expanded(
@@ -1223,7 +1231,7 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
         _lbl('Tax Calculation Mode'),
         _segmented(children: [
           _segmentButton(
-            label: 'With GST (8.9% Composite)',
+            label: 'With GST (${_gstLabel(_estimate.commercialGstPercent)}%)',
             icon: Icons.check,
             selected: _estimate.gstIncluded,
             onTap: () => setState(() => _estimate.gstIncluded = true),
@@ -1270,6 +1278,124 @@ class _CreateEstimateScreenState extends State<CreateEstimateScreen> {
         ]),
       );
 
+  /// Live commercial pricing: kW x price/kW, then GST added on top.
+  ({int base, int gst, int total}) _commercialTotals() {
+    final kw = _estimate.capacityKw ?? 0;
+    final rate = _estimate.commercialPricePerKw ?? 0;
+    final base = (kw * rate).round();
+    final pct = _estimate.gstIncluded ? _estimate.commercialGstPercent : 0.0;
+    final gst = (base * pct / 100).round();
+    return (base: base, gst: gst, total: base + gst);
+  }
+
+  Widget _commercialPricingBanner() {
+    final t = _commercialTotals();
+    final kw = _estimate.capacityKw ?? 0;
+    final rate = _estimate.commercialPricePerKw ?? 0;
+    final pct = _estimate.gstIncluded ? _estimate.commercialGstPercent : 0.0;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+            colors: [_bgSky, Color(0xFFE2EFFF), _bgSky],
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _navy.withValues(alpha: 0.15)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('TOTAL PAYABLE (CLIENT SHARE)',
+              style: _t(11, FontWeight.w700, _navy, ls: 0.5)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _lbl('Price per kW (ex-GST)'),
+                  _field(
+                    controller: _pricePerKwCtrl,
+                    prefixText: 'Rs.',
+                    keyboardType: TextInputType.number,
+                    hint: 'e.g. 30000',
+                    onChanged: (v) {
+                      setState(() => _estimate.commercialPricePerKw =
+                          int.tryParse(v.replaceAll(RegExp(r'[^0-9]'), '')));
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _lbl('GST %'),
+                  _field(
+                    controller: _gstPercentCtrl,
+                    suffixText: '%',
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    hint: '8.9',
+                    onChanged: (v) {
+                      final p = double.tryParse(v.trim());
+                      if (p != null && p >= 0) {
+                        setState(() => _estimate.commercialGstPercent = p);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          _commercialLine(
+              kw > 0 && rate > 0
+                  ? '${kw.toStringAsFixed(2)} kW x Rs.${_inr(rate)}'
+                  : 'Base amount',
+              t.base),
+          if (pct > 0)
+            _commercialLine('GST @ ${_gstLabel(pct)}%', t.gst),
+          const Divider(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('FINAL PRICE',
+                  style: _t(11, FontWeight.w700, _navy, ls: 0.4)),
+              Text('Rs.${_inr(t.total)}',
+                  style: _th(22, FontWeight.w800, _navy)),
+            ],
+          ),
+          if (!_estimate.gstIncluded) ...[
+            const SizedBox(height: 2),
+            Text('GST turned off — total is ex-tax.',
+                style: _t(10, FontWeight.w500, _labelMuted)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _commercialLine(String label, int value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(child: Text(label, style: _t(11, FontWeight.w500, _labelMuted))),
+          Text('Rs.${_inr(value)}', style: _t(11, FontWeight.w700, _navy)),
+        ],
+      ),
+    );
+  }
+
+  String _gstLabel(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
+
+  /// Legacy banner kept for the residential package path.
   Widget _totalPayableBanner(GSQuoteSystem? s) {
     return Container(
       padding: const EdgeInsets.all(12),

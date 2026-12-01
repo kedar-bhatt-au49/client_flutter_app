@@ -742,7 +742,10 @@ class EstimateModel {
   String? acWiringSqMm; // manual AC wiring size (e.g. "4 sq.mm")
   String? dcWiringSqMm; // manual DC wiring size (e.g. "4 sq.mm")
   double? inverterKwManual; // manual inverter kW capacity
-  int? totalPayableOverride; // manual price override (GST-inclusive)
+  int? totalPayableOverride; // legacy manual total (GST-inclusive)
+  // Commercial: price is built as kW x pricePerKw, then GST added on top.
+  int? commercialPricePerKw; // Rs per kW, EX-GST
+  double commercialGstPercent; // editable, default 8.9
   bool gstIncluded; // show prices with GST (true) or without (false)
   int? structureCostOverride; // editable structure cost
   int? stampChargeOverride; // editable stamp charge
@@ -793,6 +796,8 @@ class EstimateModel {
     this.dcWiringSqMm,
     this.inverterKwManual,
     this.totalPayableOverride,
+    this.commercialPricePerKw,
+    this.commercialGstPercent = 8.9,
     this.gstIncluded = true,
     this.structureCostOverride,
     this.stampChargeOverride,
@@ -895,6 +900,8 @@ class EstimateModel {
         'dc_wiring_sq_mm': dcWiringSqMm,
         'inverter_kw_manual': inverterKwManual,
         'total_payable_override': totalPayableOverride,
+        'commercial_price_per_kw': commercialPricePerKw,
+        'commercial_gst_percent': commercialGstPercent,
         'gst_included': gstIncluded,
         'structure_cost_override': structureCostOverride,
         'stamp_charge_override': stampChargeOverride,
@@ -947,6 +954,9 @@ class EstimateModel {
       dcWiringSqMm: j['dc_wiring_sq_mm'] as String?,
       inverterKwManual: (j['inverter_kw_manual'] as num?)?.toDouble(),
       totalPayableOverride: j['total_payable_override'] as int?,
+      commercialPricePerKw: (j['commercial_price_per_kw'] as num?)?.toInt(),
+      commercialGstPercent:
+          (j['commercial_gst_percent'] as num?)?.toDouble() ?? 8.9,
       gstIncluded: j['gst_included'] as bool? ?? true,
       structureCostOverride: j['structure_cost_override'] as int?,
       stampChargeOverride: j['stamp_charge_override'] as int?,
